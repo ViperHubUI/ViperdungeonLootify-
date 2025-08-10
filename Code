@@ -1,0 +1,757 @@
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+
+WindUI:SetTheme("Dark")
+
+WindUI:GetTransparency()
+
+local Window = WindUI:CreateWindow({
+    Title = "Dungeon Lootify",
+    Icon = "venetian-mask",
+    Author = "by Viper",
+    Folder = "CloudHub",
+    Size = UDim2.fromOffset(620, 390),
+    Transparent = true,
+    Theme = "Dark",
+    Resizable = true,
+    SideBarWidth = 170,
+    Background = "rbxassetid://11767037107", -- rbxassetid only
+    BackgroundImageTransparency = 0.9,
+    HideSearchBar = true,
+    ScrollBarEnabled = false,
+    User = {
+        Enabled = true,
+        Anonymous = false,
+        Callback = function()
+            print("Hello")
+        end,
+    },
+})
+
+-- Show Discord popup after 50 seconds
+spawn(function()
+    wait(50)
+    
+    WindUI:Popup({
+        Title = "Viper Community",
+        Icon = "venetian-mask",
+        Content = "Enjoying the Scripts Join my Discord Community Multiply\n Game Supported! Support me as a new dev :)",
+        Buttons = {
+            {
+                Title = "Maybe Later [do NOT click]",
+                Callback = function() 
+                    game.Players.LocalPlayer:Kick("Told you so?")
+                end,
+                Variant = "Tertiary",
+            },
+            {
+                Title = "Yes",
+                Icon = "link",
+                Callback = function()
+                    setclipboard("https://discord.gg/TkesQCQ8YZ")
+                    
+                    WindUI:Notify({
+                        Title = "Copied!",
+                        Icon = "check",
+                        Content = "Discord Link Copied!",
+                        Duration = 8
+                    })
+                end,
+                Variant = "Primary",
+            }
+        }
+    })
+end)
+
+Window:SetToggleKey(Enum.KeyCode.V)
+
+local HomeTab = Window:Tab({
+    Title = "Home",
+    Icon = "house",
+    Locked = false,
+})
+
+local MainTab = Window:Tab({
+    Title = "Main",
+    Icon = "compass",
+    Locked = false,
+})
+
+local PlayerTab = Window:Tab({
+    Title = "PlayerMisc",
+    Icon = "user",
+    Locked = false,
+})
+
+local Paragraph = HomeTab:Paragraph({
+    Title = "Supported Games",
+    Desc = "Tower of Hell\n Something Evil Will Happen\n Shrink Hide And Seek\n Troll Tower 2\n FeedYourBrainrot\n 99 Nights in the Forest\n like and subscibe to Get an Update and support me :)",
+    Color = "White", -- Changed to Green for supported games
+    Image = "rbxassetid://10878218322",
+    ImageSize = 5,
+    Thumbnail = "",
+    ThumbnailSize = 20,
+    Locked = false,
+    Buttons = {
+        {
+            Icon = "link",
+            Title = "Copy Discord Invite!",
+            Callback = function()
+                setclipboard("https://discord.gg/TkesQCQ8YZ")
+                
+                WindUI:Notify({
+                    Title = "Copied!",
+                    Icon = "check",
+                    Content = "Discord Link Copied!",
+                    Duration = 8
+                })
+            end
+        }
+    }
+})
+
+-- Store in getgenv (initialize with default values)
+getgenv().CustomWalkSpeed = getgenv().CustomWalkSpeed or 70
+getgenv().NoclipEnabled = getgenv().NoclipEnabled or false
+getgenv().InfiniteJumpEnabled = getgenv().InfiniteJumpEnabled or false
+getgenv().SwordAuraEnabled = getgenv().SwordAuraEnabled or false
+getgenv().AuraRange = getgenv().AuraRange or 15
+getgenv().AuraDamage = getgenv().AuraDamage or 70
+
+-- Services
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+-- Variables for functionality
+local NoclipConnection
+local HealthGui = nil
+local EnemyGui = nil
+
+-- Define functions BEFORE creating UI elements
+local function toggleNoclip()
+    if getgenv().NoclipEnabled then
+        NoclipConnection = RunService.Stepped:Connect(function()
+            local char = game.Players.LocalPlayer.Character
+            if char then
+                for _, part in pairs(char:GetChildren()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+    else
+        if NoclipConnection then
+            NoclipConnection:Disconnect()
+        end
+        -- Re-enable collision
+        local char = game.Players.LocalPlayer.Character
+        if char then
+            for _, part in pairs(char:GetChildren()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+end
+
+local function teleportToHealthPickup()
+    local player = Players.LocalPlayer
+    local char = player.Character
+    
+    if not char or not char:FindFirstChild("HumanoidRootPart") then
+        return
+    end
+    
+    -- Save original position
+    local originalPosition = char.HumanoidRootPart.CFrame
+    
+    -- Try to find the health pickup (campfire) using the exact path
+    local success, campfire = pcall(function()
+        return workspace["1350001"].Campfire["\231\175\157\231\129\171"]["\229\186\167\228\189\141"]:GetChildren()[4]
+    end)
+    
+    if success and campfire then
+        -- Get the campfire position
+        local campfirePos = campfire.Position
+        
+        -- Teleport player to campfire
+        char.HumanoidRootPart.CFrame = CFrame.new(campfirePos + Vector3.new(0, 5, 0))
+        
+        -- Wait 5 seconds then teleport back (removed WindUI notifications)
+        spawn(function()
+            wait(5)
+            char.HumanoidRootPart.CFrame = originalPosition
+        end)
+    else
+        print("Exact campfire path not found!")
+    end
+end
+
+-- FIXED: Better enemy bringing function that finds all humanoids in workspace
+local function bringEnemies()
+    local player = Players.LocalPlayer
+    local char = player.Character
+    
+    if not char or not char:FindFirstChild("HumanoidRootPart") then
+        print("Player character not found!")
+        return
+    end
+    
+    local playerPos = char.HumanoidRootPart.Position
+    local enemiesFound = 0
+    local enemiesBrought = 0
+    
+    -- Function to recursively search for humanoids
+    local function searchForHumanoids(parent)
+        for _, child in pairs(parent:GetChildren()) do
+            -- Check if this child has a Humanoid and HumanoidRootPart
+            if child:FindFirstChild("Humanoid") and child:FindFirstChild("HumanoidRootPart") then
+                local humanoid = child.Humanoid
+                local humanoidRootPart = child.HumanoidRootPart
+                
+                -- Make sure it's not the player
+                if child ~= char then
+                    enemiesFound = enemiesFound + 1
+                    local distance = (humanoidRootPart.Position - playerPos).Magnitude
+                    
+                    -- Only teleport enemies within 50 studs
+                    if distance <= 50 then
+                        -- Teleport enemy near player (random position around player)
+                        local randomOffset = Vector3.new(
+                            math.random(-8, 8),
+                            0,
+                            math.random(-8, 8)
+                        )
+                        
+                        -- Safely teleport the enemy
+                        pcall(function()
+                            humanoidRootPart.CFrame = CFrame.new(playerPos + randomOffset)
+                            enemiesBrought = enemiesBrought + 1
+                        end)
+                    end
+                end
+            end
+            
+            -- Recursively search child folders/models
+            if #child:GetChildren() > 0 then
+                searchForHumanoids(child)
+            end
+        end
+    end
+    
+    -- Search the entire workspace for humanoids
+    searchForHumanoids(workspace)
+    
+    print("Enemies found:", enemiesFound)
+    print("Enemies brought to you:", enemiesBrought)
+    
+    -- Provide feedback to user
+    if enemiesBrought > 0 then
+        print("Successfully brought " .. enemiesBrought .. " enemies to your location!")
+    else
+        print("No enemies found within 50 studs to bring.")
+    end
+end
+
+local function createHealthGui()
+    if HealthGui then
+        HealthGui:Destroy()
+    end
+    
+    -- Create ScreenGui
+    HealthGui = Instance.new("ScreenGui")
+    HealthGui.Name = "ModernHealthGui"
+    HealthGui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+    
+    -- FIXED: Main container - same size as Enemy GUI (180x90)
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 180, 0, 90)
+    mainFrame.Position = UDim2.new(0, 20, 0.5, -45) -- Left side of screen
+    mainFrame.BackgroundColor3 = Color3.fromRGB(70, 130, 255) -- Same blue as button
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Active = true
+    mainFrame.Draggable = true
+    mainFrame.Parent = HealthGui
+    
+    -- Add corner radius
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = mainFrame
+    
+    -- Add subtle border
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(90, 150, 255)
+    stroke.Thickness = 1
+    stroke.Parent = mainFrame
+    
+    -- Close button (X)
+    local closeButton = Instance.new("TextButton")
+    closeButton.Size = UDim2.new(0, 18, 0, 18)
+    closeButton.Position = UDim2.new(1, -22, 0, 4)
+    closeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    closeButton.Text = "X"
+    closeButton.TextColor3 = Color3.fromRGB(0, 0, 0) -- Black X
+    closeButton.TextSize = 12
+    closeButton.Font = Enum.Font.GothamBold
+    closeButton.BorderSizePixel = 0
+    closeButton.Parent = mainFrame
+    
+    -- Close button corner radius
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 4)
+    closeCorner.Parent = closeButton
+    
+    -- Close button hover effects
+    closeButton.MouseEnter:Connect(function()
+        closeButton.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+    end)
+    
+    closeButton.MouseLeave:Connect(function()
+        closeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    end)
+    
+    -- Close button functionality
+    closeButton.MouseButton1Click:Connect(function()
+        HealthGui:Destroy()
+        HealthGui = nil
+    end)
+    
+    -- Title text
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -50, 0, 20)
+    titleLabel.Position = UDim2.new(0, 8, 0, 2)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "Tp Campfire"
+    titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    titleLabel.TextSize = 12
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = mainFrame
+    
+    -- Description label
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -20, 0, 20)
+    descLabel.Position = UDim2.new(0, 8, 0, 25)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = "Teleports to campfire, returns after 5 seconds"
+    descLabel.TextColor3 = Color3.fromRGB(200, 200, 255)
+    descLabel.TextSize = 8
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.Parent = mainFrame
+    
+    -- FIXED: Teleport button - same size as Enemy GUI button (160x30)
+    local tpButton = Instance.new("TextButton")
+    tpButton.Size = UDim2.new(0, 160, 0, 30)
+    tpButton.Position = UDim2.new(0, 10, 0, 50)
+    tpButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    tpButton.Text = "Teleport to Campfire"
+    tpButton.TextColor3 = Color3.fromRGB(70, 130, 255)
+    tpButton.TextSize = 10
+    tpButton.Font = Enum.Font.GothamSemibold
+    tpButton.BorderSizePixel = 0
+    tpButton.Parent = mainFrame
+    
+    -- Teleport button corner radius
+    local tpCorner = Instance.new("UICorner")
+    tpCorner.CornerRadius = UDim.new(0, 6)
+    tpCorner.Parent = tpButton
+    
+    -- Teleport button hover effects
+    tpButton.MouseEnter:Connect(function()
+        local tween = TweenService:Create(tpButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = Color3.fromRGB(240, 240, 255)
+        })
+        tween:Play()
+    end)
+    
+    tpButton.MouseLeave:Connect(function()
+        local tween = TweenService:Create(tpButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        })
+        tween:Play()
+    end)
+    
+    -- Button click animation and functionality
+    tpButton.MouseButton1Click:Connect(function()
+        -- FIXED: Click animation - adjusted for new size
+        local clickTween = TweenService:Create(tpButton, TweenInfo.new(0.1, Enum.EasingStyle.Quad), {
+            Size = UDim2.new(0, 155, 0, 28)
+        })
+        clickTween:Play()
+        
+        clickTween.Completed:Connect(function()
+            local backTween = TweenService:Create(tpButton, TweenInfo.new(0.1, Enum.EasingStyle.Quad), {
+                Size = UDim2.new(0, 160, 0, 30)
+            })
+            backTween:Play()
+        end)
+        
+        -- Teleport functionality (GUI stays open)
+        teleportToHealthPickup()
+    end)
+    
+    -- Fade in animation
+    mainFrame.BackgroundTransparency = 1
+    titleLabel.TextTransparency = 1
+    descLabel.TextTransparency = 1
+    closeButton.BackgroundTransparency = 1
+    closeButton.TextTransparency = 1
+    tpButton.BackgroundTransparency = 1
+    tpButton.TextTransparency = 1
+    stroke.Transparency = 1
+    
+    local fadeIn = TweenService:Create(mainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0
+    })
+    local fadeInStroke = TweenService:Create(stroke, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        Transparency = 0
+    })
+    local fadeInTitle = TweenService:Create(titleLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        TextTransparency = 0
+    })
+    local fadeInDesc = TweenService:Create(descLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        TextTransparency = 0
+    })
+    local fadeInClose = TweenService:Create(closeButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0,
+        TextTransparency = 0
+    })
+    local fadeInButton = TweenService:Create(tpButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0,
+        TextTransparency = 0
+    })
+    
+    fadeIn:Play()
+    fadeInStroke:Play()
+    fadeInTitle:Play()
+    fadeInDesc:Play()
+    fadeInClose:Play()
+    fadeInButton:Play()
+end
+
+local function createEnemyGui()
+    if EnemyGui then
+        EnemyGui:Destroy()
+    end
+    
+    -- Create ScreenGui
+    EnemyGui = Instance.new("ScreenGui")
+    EnemyGui.Name = "ModernEnemyGui"
+    EnemyGui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+    
+    -- Main container - standardized size (180x90)
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 180, 0, 90)
+    mainFrame.Position = UDim2.new(0, 20, 0.6, -45) -- Below health GUI
+    mainFrame.BackgroundColor3 = Color3.fromRGB(255, 70, 70) -- Red theme for combat
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Active = true
+    mainFrame.Draggable = true
+    mainFrame.Parent = EnemyGui
+    
+    -- Add corner radius
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = mainFrame
+    
+    -- Add subtle border
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(255, 100, 100)
+    stroke.Thickness = 1
+    stroke.Parent = mainFrame
+    
+    -- Close button (X)
+    local closeButton = Instance.new("TextButton")
+    closeButton.Size = UDim2.new(0, 18, 0, 18)
+    closeButton.Position = UDim2.new(1, -22, 0, 4)
+    closeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    closeButton.Text = "X"
+    closeButton.TextColor3 = Color3.fromRGB(0, 0, 0)
+    closeButton.TextSize = 12
+    closeButton.Font = Enum.Font.GothamBold
+    closeButton.BorderSizePixel = 0
+    closeButton.Parent = mainFrame
+    
+    -- Close button corner radius
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 4)
+    closeCorner.Parent = closeButton
+    
+    -- Close button hover effects
+    closeButton.MouseEnter:Connect(function()
+        closeButton.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+    end)
+    
+    closeButton.MouseLeave:Connect(function()
+        closeButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    end)
+    
+    -- Close button functionality
+    closeButton.MouseButton1Click:Connect(function()
+        EnemyGui:Destroy()
+        EnemyGui = nil
+    end)
+    
+    -- Title text
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, -50, 0, 20)
+    titleLabel.Position = UDim2.new(0, 8, 0, 2)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "Bring Enemies"
+    titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    titleLabel.TextSize = 12
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = mainFrame
+    
+    -- Description label
+    local descLabel = Instance.new("TextLabel")
+    descLabel.Size = UDim2.new(1, -20, 0, 20)
+    descLabel.Position = UDim2.new(0, 8, 0, 25)
+    descLabel.BackgroundTransparency = 1
+    descLabel.Text = "Teleports enemies within 50 studs to you"
+    descLabel.TextColor3 = Color3.fromRGB(255, 200, 200)
+    descLabel.TextSize = 8
+    descLabel.Font = Enum.Font.Gotham
+    descLabel.TextXAlignment = Enum.TextXAlignment.Left
+    descLabel.Parent = mainFrame
+    
+    -- Bring button - standardized size (160x30)
+    local bringButton = Instance.new("TextButton")
+    bringButton.Size = UDim2.new(0, 160, 0, 30)
+    bringButton.Position = UDim2.new(0, 10, 0, 50)
+    bringButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    bringButton.Text = "Bring Enemies to Me"
+    bringButton.TextColor3 = Color3.fromRGB(255, 70, 70)
+    bringButton.TextSize = 10
+    bringButton.Font = Enum.Font.GothamSemibold
+    bringButton.BorderSizePixel = 0
+    bringButton.Parent = mainFrame
+    
+    -- Button corner radius
+    local buttonCorner = Instance.new("UICorner")
+    buttonCorner.CornerRadius = UDim.new(0, 6)
+    buttonCorner.Parent = bringButton
+    
+    -- Button hover effects
+    bringButton.MouseEnter:Connect(function()
+        local tween = TweenService:Create(bringButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = Color3.fromRGB(240, 240, 255)
+        })
+        tween:Play()
+    end)
+    
+    bringButton.MouseLeave:Connect(function()
+        local tween = TweenService:Create(bringButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        })
+        tween:Play()
+    end)
+    
+    -- Button click animation and functionality
+    bringButton.MouseButton1Click:Connect(function()
+        -- Click animation
+        local clickTween = TweenService:Create(bringButton, TweenInfo.new(0.1, Enum.EasingStyle.Quad), {
+            Size = UDim2.new(0, 155, 0, 28)
+        })
+        clickTween:Play()
+        
+        clickTween.Completed:Connect(function()
+            local backTween = TweenService:Create(bringButton, TweenInfo.new(0.1, Enum.EasingStyle.Quad), {
+                Size = UDim2.new(0, 160, 0, 30)
+            })
+            backTween:Play()
+        end)
+        
+        -- FIXED: Bring enemies functionality - now searches all humanoids
+        bringEnemies()
+    end)
+    
+    -- Fade in animation
+    mainFrame.BackgroundTransparency = 1
+    titleLabel.TextTransparency = 1
+    descLabel.TextTransparency = 1
+    closeButton.BackgroundTransparency = 1
+    closeButton.TextTransparency = 1
+    bringButton.BackgroundTransparency = 1
+    bringButton.TextTransparency = 1
+    stroke.Transparency = 1
+    
+    local fadeIn = TweenService:Create(mainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0
+    })
+    local fadeInStroke = TweenService:Create(stroke, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        Transparency = 0
+    })
+    local fadeInTitle = TweenService:Create(titleLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        TextTransparency = 0
+    })
+    local fadeInDesc = TweenService:Create(descLabel, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        TextTransparency = 0
+    })
+    local fadeInClose = TweenService:Create(closeButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0,
+        TextTransparency = 0
+    })
+    local fadeInButton = TweenService:Create(bringButton, TweenInfo.new(0.3, Enum.EasingStyle.Quad), {
+        BackgroundTransparency = 0,
+        TextTransparency = 0
+    })
+    
+    fadeIn:Play()
+    fadeInStroke:Play()
+    fadeInTitle:Play()
+    fadeInDesc:Play()
+    fadeInClose:Play()
+    fadeInButton:Play()
+end
+
+local function toggleHealthGui()
+    if HealthGui then
+        HealthGui:Destroy()
+        HealthGui = nil
+    else
+        createHealthGui()
+    end
+end
+
+-- Health Section
+local HealthSection = MainTab:Section({
+    Title = "Health",
+    Icon = "cross",
+    Opened = true,
+})
+
+-- Main Tab Elements
+local ManualHealthButton = MainTab:Button({
+    Title = "AutoHealth",
+    Desc = "",
+    Callback = function()
+        createHealthGui()
+    end
+})
+
+-- Combat Section
+local CombatSection = MainTab:Section({
+    Title = "Combat",
+    Icon = "sword",
+    Opened = true,
+})
+
+local BringEnemiesButton = MainTab:Button({
+    Title = "Bring Enemies",
+    Desc = "",
+    Callback = function()
+        createEnemyGui()
+    end
+})
+
+-- PlayerTab Elements
+local WalkspeedSlider = PlayerTab:Slider({
+    Title = "Walkspeed",
+    Step = 1,
+    
+    Value = {
+        Min = 16,  -- Normal Roblox walkspeed
+        Max = 200, -- Maximum walkspeed
+        Default = 70,
+    },
+    Callback = function(value)
+        getgenv().CustomWalkSpeed = value
+        print("Walkspeed set to:", value)
+    end
+})
+
+local NoclipToggle = PlayerTab:Toggle({
+    Title = "Noclip",
+    Callback = function(enabled)
+        getgenv().NoclipEnabled = enabled
+        toggleNoclip()
+        if enabled then
+            print("Noclip enabled")
+        else
+            print("Noclip disabled")
+        end
+    end
+})
+
+local InfiniteJumpToggle = PlayerTab:Toggle({
+    Title = "Infinite Jump",
+    Callback = function(enabled)
+        getgenv().InfiniteJumpEnabled = enabled
+        if enabled then
+            print("Infinite Jump enabled")
+        else
+            print("Infinite Jump disabled")
+        end
+    end
+})
+
+-- Vision Section
+local VisionSection = PlayerTab:Section({
+    Title = "Vision",
+    Icon = "eye",
+    Opened = true,
+})
+
+local FullbrightToggle = PlayerTab:Toggle({
+    Title = "Fullbright",
+    Callback = function(enabled)
+        local lighting = game:GetService("Lighting")
+        if enabled then
+            -- Apply aggressive fullbright
+            lighting.Ambient = Color3.new(1, 1, 1)
+            lighting.Brightness = 10
+            lighting.ClockTime = 12
+            lighting.FogEnd = math.huge
+            lighting.FogStart = 0
+            lighting.GlobalShadows = false
+            lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+            lighting.ColorShift_Bottom = Color3.new(1, 1, 1)
+            lighting.ColorShift_Top = Color3.new(1, 1, 1)
+            
+            print("Fullbright enabled")
+        else
+            -- Reset to normal lighting
+            lighting.Ambient = Color3.new(0, 0, 0)
+            lighting.Brightness = 1
+            lighting.ClockTime = 14
+            lighting.FogEnd = 100000
+            lighting.FogStart = 0
+            lighting.GlobalShadows = true
+            lighting.OutdoorAmbient = Color3.new(0.5, 0.5, 0.5)
+            lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
+            lighting.ColorShift_Top = Color3.new(0, 0, 0)
+            
+            print("Fullbright disabled")
+        end
+    end
+})
+
+-- Apply walkspeed continuously 
+spawn(function()
+    while true do
+        wait(0.1)
+        local char = game.Players.LocalPlayer.Character
+        if char and char:FindFirstChild("Humanoid") then
+            char.Humanoid.WalkSpeed = getgenv().CustomWalkSpeed
+        end
+    end
+end)
+
+-- Infinite Jump functionality
+UserInputService.JumpRequest:Connect(function()
+    if getgenv().InfiniteJumpEnabled then
+        local char = game.Players.LocalPlayer.Character
+        if char and char:FindFirstChild("Humanoid") then
+            char.Humanoid:ChangeState("Jumping")
+        end
+    end
+end)
+
+
+Window:SelectTab(1)
